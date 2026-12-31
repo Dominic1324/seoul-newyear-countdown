@@ -129,6 +129,7 @@ import {Reflector} from 'three/addons/objects/Reflector.js';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
+import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
 const $=id=>document.getElementById(id), V=(x,y,z)=>new THREE.Vector3(x,y,z);
@@ -150,7 +151,12 @@ const hemi=new THREE.HemisphereLight('#8ea6e0','#3b2f3a',.75); scene.add(hemi);
 const sun=new THREE.DirectionalLight('#b9c8ff',.9); sun.position.set(-60,90,40); scene.add(sun);
 const key=new THREE.PointLight('#ffe3c4',0,16,1.4);scene.add(key);
 let composer=null,fov0=60;
-if(!touch){composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));composer.addPass(new UnrealBloomPass(new THREE.Vector2(512,512),.5,.6,.82));composer.addPass(new OutputPass())}
+if(!touch){composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));composer.addPass(new UnrealBloomPass(new THREE.Vector2(512,512),.5,.6,.82))}
+/* light shafts: bright pixels smeared away from the moon, or the first sun */
+const FSV='varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
+const rays=new ShaderPass(new THREE.ShaderMaterial({uniforms:{tDiffuse:{value:null},pos:{value:new THREE.Vector2(.5,.5)},k:{value:0},th:{value:.6},asp:{value:new THREE.Vector2(1.6,1)}},vertexShader:FSV,fragmentShader:`uniform sampler2D tDiffuse;uniform vec2 pos,asp;uniform float k,th;varying vec2 vUv;
+ void main(){vec4 c=texture2D(tDiffuse,vUv);vec2 d=(vUv-pos)*.82/24.;vec2 p=vUv-d*fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);float w=1.;vec3 a=vec3(0.);for(int i=0;i<24;i++){p-=d;a+=min(max(texture2D(tDiffuse,p).rgb-th,0.),vec3(1.6))*w*smoothstep(.3,.04,length((p-pos)*asp));w*=.935;}gl_FragColor=vec4(c.rgb+a*k/24.,1.);}`}));
+if(composer){composer.addPass(rays);composer.addPass(new OutputPass())}
 function size(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);composer?.setPixelRatio(renderer.getPixelRatio());composer?.setSize(w,h);camera.aspect=w/h;fov0=w<h?72:60;camera.fov=fov0;camera.updateProjectionMatrix()}
 addEventListener('resize',size);size();
 
@@ -231,7 +237,7 @@ const boatOK=(x,z)=>x>-98&&x<110&&z>45.4&&z<114.6&&!(Math.abs(x)<7.6&&(z<50||z>1
 const canDive=(x,z,fromBridge)=>x>-98&&x<110&&z>=43&&z<=117&&(fromBridge?Math.abs(x)>=5.5&&air>.45:Math.abs(x)>7.4);
 
 /* ───────── Sky ───────── */
-const SUN=V(.62,.42,.72).normalize();
+const SUN=V(.62,.42,.72).normalize(),MOON=V(-.45,.5,.75).normalize();
 const sky=add(new THREE.SphereGeometry(700,32,20),shader(`uniform vec3 sd;void main(){vec3 d=normalize(wp-cameraPosition);float y=max(d.y,0.);
  vec3 n=mix(vec3(.13,.12,.24),vec3(.012,.022,.07),smoothstep(0.,.5,y));n+=vec3(.30,.13,.08)*exp(-y*11.);
  vec2 q=vec2(atan(d.x,d.z)*90.,d.y*150.);float s=h21(floor(q));n+=smoothstep(.987,1.,s)*smoothstep(.45,.0,length(fract(q)-.5))*(.5+.5*sin(t*2.+s*90.))*smoothstep(.08,.3,y);
@@ -443,6 +449,15 @@ function led(lines){const k=lines.join('|');if(k===ledText)return;ledText=k;cons
 }
 const boats=[[70,62,1],[-110,98,-1]].map(([x,z,d])=>{const g=new THREE.Group();g.position.set(x,-1,z);scene.add(g);box(13,1.4,3.6,std('#f3efe6'),0,.7,0,g);box(9,1.5,3,std('#c23a2b'),-.4,2.1,0,g);box(9.1,.6,3.1,glow('#ffdc9c',1.3),-.4,2.2,0,g);box(6,1,2.4,std('#f3efe6'),-.8,3.3,0,g);return{g,d}});
 
+/* volumetric beams: noise-filled cones that thin out toward their edges */
+const beamMat=(c,k,o={})=>shader(`uniform vec3 col;uniform float k;void main(){vec3 v=normalize(cameraPosition-wp);float e=pow(min(abs(dot(normalize(wn),v))+.0001,1.),2.4);vec2 dp=wp.xy*.09+wp.z*.07+vec2(t*.12,-t*.05);float dust=.45+.55*ns(dp)+.3*ns(dp*2.7);
+  float a=e*dust*pow(clamp(vu.y,0.,1.),1.35)*k*(1.-dawn*.92)*smoothstep(1.,6.,distance(cameraPosition,wp));gl_FragColor=vec4(mix(col,hue(t*.12+col.r),party*.55)*a,a);`,{col:{value:new THREE.Color(c)},k:{value:k}},{transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,...o});
+const beams=[];
+for(const[x,y,z,c,s]of[[TOWER.x-7,150,TOWER.z,'#8fc4ff',.0],[TOWER.x+7,150,TOWER.z,'#ffd9a0',1.7],[-70,2,128,'#7fa8ff',3.1],[86,2,128,'#ff9a8a',4.4],[-34,12,-72,'#9ad0ff',5.2],[34,12,-72,'#ffc7a0',.9]]){
+ const g=new THREE.CylinderGeometry(9,.7,170,40,1,true);g.translate(0,85,0);const u=g.attributes.uv;for(let i=0;i<u.count;i++)u.setY(i,1-u.getY(i));
+ const m=add(g,beamMat(c,.34),x,y,z);m.renderOrder=3;m.layers.set(1);m.userData.s=s;beams.push(m)}
+{const g=new THREE.CylinderGeometry(.6,5.6,6.4,36,1,true),m=add(g,beamMat('#ffc27a',.42),BELL.x,5.2,BELL.z);m.renderOrder=3;const h=add(new THREE.CylinderGeometry(1.2,9,13,36,1,true),beamMat('#ffdca8',.2),80,12,-41);h.renderOrder=3}
+
 /* ───────── Plaza: sheep lantern, tteokguk stall, trees, lamps ───────── */
 const sheep=new THREE.Group();
 {sheep.position.copy(SHEEP);scene.add(sheep);const puff=std('#ff5a48',{emissive:'#ff3420',emissiveIntensity:.75,roughness:.9}),face=std('#ffe9c4',{emissive:'#ffcf8a',emissiveIntensity:.5}),dk=std('#3a1a16');
@@ -468,6 +483,7 @@ const steam=[];
 {const lamp=std('#2a3040'),lb=glow('#ffdca0',1.9),r=rng(12),spots=[];
  for(let i=0;i<11;i++)if(Math.abs(-90+i*18)>7)spots.push([-90+i*18,33.5]);for(const x of[-46,-20,20,46])spots.push([x,-26]);for(const x of[-50,-26,-10,60])spots.push([x,123]);
  for(const[x,z]of spots){cyl(.09,.14,5,lamp,x,2.5,z);const b=add(new THREE.SphereGeometry(.34,12,10),lb,x,5.2,z);b.scale.y=1.2}
+ {const cn=new THREE.InstancedMesh(new THREE.CylinderGeometry(.25,2.3,5,24,1,true),beamMat('#ffd9a0',.38),spots.length),o=new THREE.Object3D();spots.forEach(([x,z],i)=>{o.position.set(x,2.65,z);o.updateMatrix();cn.setMatrixAt(i,o.matrix)});cn.frustumCulled=false;cn.renderOrder=3;scene.add(cn)}
  const tr=std('#3c2d28'),N=26,per=60,li=new THREE.InstancedMesh(new THREE.SphereGeometry(.055,5,4),new THREE.MeshBasicMaterial(),N*per),o=new THREE.Object3D(),col=new THREE.Color();let k=0;
  for(let i=0;i<N;i++){const x=i<16?-95+i*13.4:-55+(i-16)*13,z=i<16?29:141,s=.9+r()*.35;if(Math.abs(x)<9)continue;cyl(.12*s,.24*s,3.2*s,tr,x,1.6*s,z,scene,7);
   for(let b=0;b<7;b++){const a=b/7*6.28+r(),l=1.7*s,c=cyl(.03,.09,l,tr,x+Math.cos(a)*.6*s,3.5*s,z+Math.sin(a)*.6*s,scene,5);c.rotation.set(Math.sin(a)*.75,0,-Math.cos(a)*.75)}
@@ -480,7 +496,8 @@ const labels=[['보신각',-64,18,-18],['DDP',0,19,-62],['한양대학교',80,27
 
 /* ───────── Snow ───────── */
 {const n=touch?900:2200,p=new Float32Array(n*3);for(let i=0;i<n*3;i++)p[i]=Math.random();const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p,3));
- const s=new THREE.Points(g,new THREE.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,vertexShader:`uniform float t;varying float a;void main(){vec3 b=vec3(60.,34.,60.);vec3 p=position*b+vec3(sin(t*.5+position.x*40.)*1.2,-t*(1.3+position.z),cos(t*.4+position.y*30.)*1.2);p=mod(p-cameraPosition,b)-b*.5+cameraPosition;vec4 m=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*m;gl_PointSize=min(42./-m.z,6.);a=smoothstep(30.,12.,-m.z);}`,fragmentShader:`uniform float dawn;varying float a;void main(){gl_FragColor=vec4(vec3(.9,.94,1.),a*.65*smoothstep(.5,.15,length(gl_PointCoord-.5))*(1.-dawn*.5));}`}));s.frustumCulled=false;scene.add(s)}
+ const s=new THREE.Points(g,new THREE.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,vertexShader:`uniform float t;varying float a;void main(){vec3 b=vec3(60.,34.,60.);vec3 p=position*b+vec3(sin(t*.5+position.x*40.)*1.2,-t*(1.3+position.z),cos(t*.4+position.y*30.)*1.2);p=mod(p-cameraPosition,b)-b*.5+cameraPosition;vec4 m=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*m;gl_PointSize=min(42./-m.z,6.);a=smoothstep(30.,12.,-m.z);}`,fragmentShader:`uniform float dawn;varying float a;void main(){gl_FragColor=vec4(vec3(.9,.94,1.),a*.65*smoothstep(.5,.15,length(gl_PointCoord-.5))*(1.-dawn*.5));}`}));s.frustumCulled=false;s.layers.set(1);scene.add(s)}
+camera.layers.enable(1);
 
 /* embers drifting up from the lantern-lit places, and gold confetti at midnight */
 {const src=[[SHEEP.x,1,SHEEP.z,5],[STALL.x,1.5,STALL.z,3.5],[BELL.x,1.8,BELL.z,9],[80,5.5,-40,16],[0,.6,-38,30]],n=touch?260:760,p=new Float32Array(n*3),s=new Float32Array(n*3),r=rng(61);
@@ -822,6 +839,8 @@ function frame(t){
   steam.forEach(s=>{const k=(s.userData+T*.22)%1;s.position.set(-1.7+Math.sin(k*5+s.userData*9)*.2,1.9+k*2,0);s.scale.setScalar(.4+k*1.3);s.material.opacity=(1-k)*.8});
   boats.forEach(b=>{b.g.position.x+=b.d*dt*2.2;b.g.position.y=-1+Math.sin(T*.8)*.06;if(Math.abs(b.g.position.x)>150)b.g.position.x*=-1;const nearBridge=Math.abs(b.g.position.x)<30;b.g.visible=!nearBridge});
   labels.forEach(s=>{s.visible=playing&&!editing&&s.position.distanceTo(camera.position)>78});
+  beams.forEach(b=>{const s=b.userData.s;b.rotation.set(Math.sin(T*.21+s)*.42,0,Math.cos(T*.17+s*1.7)*.5)});
+  {const D=d>.3;tmp.copy(D?SUN:MOON).multiplyScalar(500).add(camera.position).project(camera);const e=Math.max(Math.abs(tmp.x),Math.abs(tmp.y));rays.uniforms.asp.value.x=camera.aspect;rays.uniforms.pos.value.set(tmp.x*.5+.5,tmp.y*.5+.5);const k=tmp.z<1?(1-sstep(e,1,1.7))*(D?.42*d:.75):0;rays.uniforms.k.value=k;rays.uniforms.th.value=D?1.7:.5;rays.enabled=k>.01}
   wetG.visible=camera.position.z<70;
   composer?composer.render():renderer.render(scene,camera);
 }
