@@ -186,6 +186,21 @@ p=instanceMatrix*p;n=mat3(instanceMatrix)*n/vec3(1.);
 p=modelMatrix*p;wp=p.xyz;wn=normalize(mat3(modelMatrix)*n);gl_Position=projectionMatrix*viewMatrix*p;}`;
 const shader=(body,uniforms={},o={})=>new THREE.ShaderMaterial({uniforms:{...U,...fogU,...uniforms},vertexShader:VS,fragmentShader:GL+body+TAIL,...o});
 
+/* ───────── Normal maps (baked from height functions) ───────── */
+function tileNoise(seed){const r=rng(seed),P=64,g=Float32Array.from({length:P*P},r);return(x,y,per)=>{const i=Math.floor(x),j=Math.floor(y),f=x-i,k=y-j,u=f*f*(3-2*f),v=k*k*(3-2*k),q=(a,b)=>g[((b%per+per)%per)*P+(a%per+per)%per];return(q(i,j)*(1-u)+q(i+1,j)*u)*(1-v)+(q(i,j+1)*(1-u)+q(i+1,j+1)*u)*v}}
+function normalTex(n,k,height){const h=new Float32Array(n*n),o=new Uint8Array(n*n*4);for(let y=0;y<n;y++)for(let x=0;x<n;x++)h[y*n+x]=height(x/n,y/n);
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){const dx=(h[y*n+(x+n-1)%n]-h[y*n+(x+1)%n])*k,dy=(h[(y+n-1)%n*n+x]-h[(y+1)%n*n+x])*k,l=1/Math.hypot(dx,dy,1),i=(y*n+x)*4;o[i]=(dx*l*.5+.5)*255;o[i+1]=(dy*l*.5+.5)*255;o[i+2]=(l*.5+.5)*255;o[i+3]=255}
+ const t=new THREE.DataTexture(o,n,n);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;t.needsUpdate=true;return t}
+const octaves=(f,x,y,b)=>f(x*b,y*b,b)*.55+f(x*b*2,y*b*2,Math.min(b*2,64))*.3+f(x*b*4,y*b*4,Math.min(b*4,64))*.15;
+const N1=tileNoise(3),N2=tileNoise(8);
+const NORM={
+ pave:normalTex(512,5,(x,y)=>{const v=(1-y)*8,row=Math.floor(v),u=x*8+(row%2)*.5,a=Math.abs(u%1-.5),b=Math.abs(v%1-.5),j=Math.min(1,(.5-Math.max(a,b))/.045);return j*.55+octaves(N1,x,y,16)*.5}),
+ stone:normalTex(256,4,(x,y)=>octaves(N2,x,y,16)),
+ tile:normalTex(64,7,x=>Math.pow(Math.sin(x*Math.PI),.6)),
+ cloth:normalTex(128,2.2,(x,y)=>Math.sin(x*Math.PI*32)*.25+Math.sin(y*Math.PI*32)*.25+octaves(N1,x,y,8)*.5),
+ water:normalTex(256,9,(x,y)=>octaves(N2,x,y,8))};
+const nrm=(mat,k,u=1,v=u,s=1)=>{const t=NORM[k].clone();t.repeat.set(u,v);t.needsUpdate=true;mat.normalMap=t;mat.normalScale.set(s,s);return mat};
+
 /* ───────── Terrain and collision ───────── */
 const BELL=V(-64,0,-18), SHEEP=V(0,0,2), STALL=V(-27,0,15), LION=V(66,5,-27), TOWER=V(34,0,166), HY={x0:54,x1:106,z0:-64,z1:-24};
 const onBridge=(x,z)=>Math.abs(x)<5.5&&z>38&&z<122;
@@ -229,9 +244,9 @@ add(new THREE.SphereGeometry(700,32,20),shader(`uniform vec3 sd;void main(){vec3
 /* ───────── Ground ───────── */
 const pave=canvasTex(512,512,(g,w)=>{g.fillStyle='#5a6072';g.fillRect(0,0,w,w);const r=rng(4);for(let y=0;y<8;y++)for(let x=0;x<8;x++){const v=78+r()*24|0;g.fillStyle=`rgb(${v},${v+4},${v+16})`;g.fillRect(x*64+(y%2)*32+1.5,y*64+1.5,61,61);if(x==7&&y%2)g.fillRect(-32+1.5,y*64+1.5,61,61)}});
 pave.wrapS=pave.wrapT=THREE.RepeatWrapping;
-const paveMat=(a,b)=>{const t=pave.clone();t.repeat.set(a,b);const m=std('#fff',{map:t,roughness:.7});
+const paveMat=(a,b)=>{const t=pave.clone();t.repeat.set(a,b);const m=nrm(std('#fff',{map:t,roughness:.7}),'pave',a,b,.9);
  m.onBeforeCompile=s=>{s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>','#include <begin_vertex>\nvWp=(modelMatrix*vec4(position,1.)).xyz;');
-  s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vWp;'+NF).replace('#include <color_fragment>','#include <color_fragment>\nfloat wet=puddle(vWp.xz);diffuseColor.rgb*=mix(.62+.85*fbm(vWp.xz*.9),.42,wet);').replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.07,wet);')};
+  s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vWp;'+NF).replace('#include <color_fragment>','#include <color_fragment>\nfloat wet=puddle(vWp.xz);diffuseColor.rgb*=mix(.62+.85*fbm(vWp.xz*.9),.42,wet);').replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.07,wet);').replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,wet*.92));')};
  return m};
 const plane=(w,d,m,x,y,z)=>{const p=add(new THREE.PlaneGeometry(w,d),m,x,y,z);p.rotation.x=-Math.PI/2;return p};
 plane(640,344,std('#2b3040'),0,-.03,-128);           // north land
@@ -243,17 +258,18 @@ plane(222,5,std('#7a3f38',{roughness:.9}),6,.015,37);       // riverside bike la
 for(let i=0;i<24;i++)plane(4,.2,std('#d9d2c2'),-98+i*9.2,.03,37);
 
 /* ───────── Han River (reflective) ───────── */
-const river=new Reflector(new THREE.PlaneGeometry(640,71),{textureWidth:touch?384:1024,textureHeight:touch?384:1024,clipBias:.003,shader:{name:'river',
- uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},t:U.t,dawn:U.dawn},
+const river=new Reflector(new THREE.PlaneGeometry(640,71),{textureWidth:touch?384:1024,textureHeight:touch?384:1024,clipBias:.003,multisample:0,shader:{name:'river',
+ uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},t:U.t,dawn:U.dawn,nmap:{value:null}},
  vertexShader:`uniform mat4 textureMatrix;varying vec4 vUv;varying vec3 wp;void main(){vUv=textureMatrix*vec4(position,1.);wp=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
- fragmentShader:`uniform sampler2D tDiffuse;uniform float t,dawn;varying vec4 vUv;varying vec3 wp;
- void main(){vec2 p=wp.xz;float w=sin(p.y*2.1+t*1.3+sin(p.x*.35+t*.6)*2.)+.6*sin(p.y*4.7-t*1.9+p.x*.8)+.5*sin(p.x*1.7+p.y*1.1+t*1.1);w*=1./(1.+distance(wp,cameraPosition)*.022);
- vec4 q=vUv;q.x+=w*.012*q.w;q.y+=w*.03*q.w;vec3 c=texture2DProj(tDiffuse,q).rgb;q.y+=.035*q.w;c=mix(c,texture2DProj(tDiffuse,q).rgb,.4);
- c=min(c,vec3(3.))*vec3(.62,.7,.85)+mix(vec3(.006,.014,.035),vec3(.16,.10,.09),dawn)+max(w-1.2,0.)*.02;gl_FragColor=vec4(c,1.);
+ fragmentShader:`uniform sampler2D tDiffuse,nmap;uniform float t,dawn;varying vec4 vUv;varying vec3 wp;
+ void main(){vec2 p=wp.xz;vec2 n=texture2D(nmap,p*.028+t*vec2(.010,.006)).xy+texture2D(nmap,p*.071-t*vec2(.013,.021)).xy+.6*texture2D(nmap,p*.19+t*vec2(-.03,.045)).xy-1.3;
+ float dist=distance(wp,cameraPosition);vec3 V=normalize(cameraPosition-wp);n*=1./(1.+dist*.012);float F=.1+.9*pow(1.-clamp(V.y,0.,1.),2.6);
+ vec4 q=vUv;q.x+=n.x*.075*q.w;q.y+=n.y*.17*q.w;vec3 c=texture2DProj(tDiffuse,q).rgb;q.y+=.03*q.w;c=mix(c,texture2DProj(tDiffuse,q).rgb,.4);
+ vec3 deep=mix(vec3(.008,.02,.045),vec3(.17,.11,.10),dawn);c=min(c,vec3(3.5))*vec3(.72,.8,.95)*F+deep+smoothstep(.34,.6,n.y)*.05;gl_FragColor=vec4(c,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
  }`}});
-river.rotation.x=-Math.PI/2;river.position.set(0,-1.1,80);scene.add(river);
+Object.assign(river.material.uniforms,{t:U.t,dawn:U.dawn,nmap:{value:NORM.water}});river.rotation.x=-Math.PI/2;river.position.set(0,-1.1,80);scene.add(river);
 
 /* ───────── City skyline (instanced, procedural windows) ───────── */
 {const list=[],r=rng(2027);
@@ -311,7 +327,7 @@ river.rotation.x=-Math.PI/2;river.position.set(0,-1.1,80);scene.add(river);
 /* ───────── Bosingak ───────── */
 const bell=new THREE.Group(), log=new THREE.Group();
 {const g=new THREE.Group();g.position.copy(BELL);scene.add(g);
- const stone=std('#a9a59c'),red=std('#a5341f',{roughness:.6}),jade=std('#2a7f6c',{emissive:'#0f3a30',emissiveIntensity:.6}),wood=std('#6b3a22');
+ const stone=nrm(std('#a9a59c'),'stone',6,3,.45),red=std('#a5341f',{roughness:.6}),jade=std('#2a7f6c',{emissive:'#0f3a30',emissiveIntensity:.6}),wood=std('#6b3a22');
  box(19,1.6,15,stone,0,.8,0,g);for(let i=0;i<5;i++)box(7.2,1.6*(1-i/5)-.01,.8,stone,0,.8*(1-i/5),7.9+i*.8,g);
  for(const x of[-8,-3.4,3.4,8])for(const z of[-6,-2,2,6]){if(Math.abs(x)<4&&Math.abs(z)<3)continue;cyl(.33,.37,6.2,red,x,4.7,z,g);cyl(.5,.55,.3,stone,x,1.7,z,g)}
  const beam=canvasTex(1024,64,(c,w,h)=>{c.fillStyle='#1f7463';c.fillRect(0,0,w,h);for(let x=0;x<w;x+=64){c.fillStyle='#d8432f';c.beginPath();c.arc(x+32,32,20,0,7);c.fill();c.fillStyle='#f2c14e';c.beginPath();c.arc(x+32,32,12,0,7);c.fill();c.fillStyle='#28508f';c.beginPath();c.arc(x+32,32,6,0,7);c.fill();c.fillStyle='#fff4df';c.fillRect(x-2,4,4,56)}});
@@ -325,7 +341,7 @@ const bell=new THREE.Group(), log=new THREE.Group();
  for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){const a=j*(nx+1)+i,b=a+nx+1;id.push(a,b,a+1,b,b+1,a+1)}
  const rg=new THREE.BufferGeometry();rg.setAttribute('position',new THREE.Float32BufferAttribute(p,3));rg.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));rg.setIndex(id);rg.computeVertexNormals();
  const tile=canvasTex(64,8,(c)=>{const l=c.createLinearGradient(0,0,64,0);l.addColorStop(0,'#1c2029');l.addColorStop(.35,'#6c7485');l.addColorStop(.7,'#3b414f');l.addColorStop(1,'#1c2029');c.fillStyle=l;c.fillRect(0,0,64,8)});tile.wrapS=tile.wrapT=THREE.RepeatWrapping;
- add(rg,std('#fff',{map:tile,side:THREE.DoubleSide,roughness:.6}),0,8.7,0,g);
+ add(rg,nrm(std('#fff',{map:tile,side:THREE.DoubleSide,roughness:.5}),'tile',1,1,1),0,8.7,0,g);
  const rl=W-D*.72;box(rl*2+1,.7,.6,std('#4a5162'),0,13.5,0,g);for(const s of[-1,1])box(.6,1.5,.7,std('#4a5162'),s*(rl+.5),13.8,0,g);
  const pb=sign('보신각',4.4,1.5,{bg:'#141414',fg:'#f7dd9a'});pb.position.set(0,8.3,7.15);g.add(pb);
  // bell
@@ -342,7 +358,7 @@ const bell=new THREE.Group(), log=new THREE.Group();
 }
 
 /* ───────── Hanyang University ───────── */
-{const st=std('#b7b2a8'),pale=std('#cfcabd',{emissive:'#6a5a40',emissiveIntensity:.22}),dark=std('#3a3f4c');
+{const st=nrm(std('#b7b2a8'),'stone',6,2,.5),pale=nrm(std('#cfcabd',{emissive:'#6a5a40',emissiveIntensity:.22}),'stone',2,3,.7),dark=std('#3a3f4c');
  box(52,5,40,std('#5b5f6a'),80,2.49,-44);plane(52,40,paveMat(7,5),80,5.01,-44);
  for(let i=0;i<14;i++)box(16,5*(1-i/14),1,st,80,2.5*(1-i/14),-23.5+i);
  for(const s of[-1,1]){box(.6,1,.5,st,80+s*8.4,5.5,-24.3);for(let i=0;i<7;i++)box(.5,5*(1-i/7)+1,2,st,80+s*8.4,(5*(1-i/7)+1)/2,-23+i*2)}
@@ -350,7 +366,7 @@ const bell=new THREE.Group(), log=new THREE.Group();
  const wt=canvasTex(1024,512,(c,w,h)=>{c.fillStyle='#b9b3a5';c.fillRect(0,0,w,h);const r=rng(39);for(let y=0;y<16;y++)for(let x=0;x<24;x++){const v=170+r()*24|0;c.fillStyle=`rgb(${v},${v-5},${v-20})`;c.fillRect(x*44+(y%2)*22,y*32,42,30)}
   for(let y=0;y<4;y++)for(let x=0;x<14;x++){c.fillStyle='#6f6a60';c.fillRect(x*73+16,y*128+24,42,82);c.fillStyle=r()<.72?'#ffd28a':'#26304a';c.fillRect(x*73+20,y*128+28,34,74);c.fillStyle='#6f6a60';c.fillRect(x*73+36,y*128+28,3,74);c.fillRect(x*73+20,y*128+60,34,3)}});
  const em=canvasTex(1024,512,(c)=>{c.drawImage(wt.image,0,0);c.globalCompositeOperation='multiply';c.fillStyle='#a08050';c.fillRect(0,0,1024,512)});
- const wm=std('#fff',{map:wt,emissive:'#fff',emissiveMap:em,emissiveIntensity:.55});
+ const wm=nrm(std('#fff',{map:wt,emissive:'#fff',emissiveMap:em,emissiveIntensity:.55}),'stone',8,3,1);
  box(42,14,12,wm,0,7,0,g);box(43,1,13,pale,0,14.4,0,g);box(18,16.4,13.6,pale,0,8.2,-.2,g);box(19.4,1.4,17,pale,0,15.4,1.4,g);box(18.2,1,16,pale,0,16.6,1.2,g);
  box(18,.6,4,st,0,.3,8.4,g);for(let i=0;i<6;i++){const x=-8+i*3.2;cyl(.62,.72,13.6,pale,x,7.6,9,g,18);box(1.9,.5,1.9,pale,x,14.5,9,g);box(1.8,.5,1.8,pale,x,.8,9,g)}
  for(let i=0;i<5;i++)box(1.8,8.6,.2,glow('#ffcf8a',.95),-6.4+i*3.2,6.6,6.65,g);
@@ -493,7 +509,7 @@ const cleanLook=d=>{const o={};for(const[k,,v]of OPTS){const n=d&&d[k];o[k]=Numb
 const randLook=()=>Object.fromEntries(OPTS.map(([k,,v])=>[k,Math.random()*v.length|0]));
 function makeAvatar(name,look){
   const d=cleanLook(look),fem=d.g===0,g=new THREE.Group(),W=fem?.9:1.14,cc=COLS[d.c];
-  const coat=std(cc,{roughness:.65}),skin=std(SKIN[d.s]),dk=std('#262b3a'),ivory=std('#fff4df'),hair=std(HAIRC[d.k],{roughness:.55,side:THREE.DoubleSide}),white=std('#f4f1ea');
+  const coat=nrm(std(cc,{roughness:.65}),'cloth',7,7,.28),skin=std(SKIN[d.s]),dk=std('#262b3a'),ivory=std('#fff4df'),hair=std(HAIRC[d.k],{roughness:.55,side:THREE.DoubleSide}),white=std('#f4f1ea');
   const ring=(r,t,y,m,p=g)=>{const q=add(new THREE.TorusGeometry(r,t,8,24),m,0,y,0,p);q.rotation.x=Math.PI/2;return q};
   const T=new THREE.Group();T.scale.set(W,1,W);g.add(T);const torso=m=>{const b=add(new THREE.CapsuleGeometry(.34,.5,6,14),m,0,1.02,0,T);b.scale.z=.85};
   let sleeve=coat,sr=.112,leg=dk,lr=.125;
