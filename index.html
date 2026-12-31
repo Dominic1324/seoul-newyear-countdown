@@ -151,12 +151,20 @@ const hemi=new THREE.HemisphereLight('#8ea6e0','#3b2f3a',.75); scene.add(hemi);
 const sun=new THREE.DirectionalLight('#b9c8ff',.9); sun.position.set(-60,90,40); scene.add(sun);
 const key=new THREE.PointLight('#ffe3c4',0,16,1.4);scene.add(key);
 let composer=null,fov0=60;
-if(!touch){composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));composer.addPass(new UnrealBloomPass(new THREE.Vector2(512,512),.5,.6,.82))}
+if(!touch){const rt=new THREE.WebGLRenderTarget(innerWidth,innerHeight,{type:THREE.HalfFloatType,samples:0});rt.depthTexture=new THREE.DepthTexture(innerWidth,innerHeight);composer=new EffectComposer(renderer,rt);composer.renderTarget2.depthTexture=new THREE.DepthTexture(innerWidth,innerHeight);composer.addPass(new RenderPass(scene,camera));composer.addPass(new UnrealBloomPass(new THREE.Vector2(512,512),.5,.6,.82))}
+/* motion blur: rebuild each pixel's world position from depth, see where it was last frame, blur along that path.
+   Pixels as near as the visitor's own character stay sharp. */
+class MotionBlur extends ShaderPass{render(r,w,rd,...a){this.uniforms.tDepth.value=rd.depthTexture;super.render(r,w,rd,...a)}}
+const mblur=new MotionBlur(new THREE.ShaderMaterial({uniforms:{tDiffuse:{value:null},tDepth:{value:null},inv:{value:new THREE.Matrix4()},prev:{value:new THREE.Matrix4()},cam:{value:new THREE.Vector3()},near:{value:9},k:{value:0}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:`uniform sampler2D tDiffuse,tDepth;uniform mat4 inv,prev;uniform vec3 cam;uniform float near,k;varying vec2 vUv;
+ void main(){float z=texture2D(tDepth,vUv).r;vec4 h=vec4(vUv*2.-1.,z*2.-1.,1.),w=inv*h;w/=w.w;vec4 o=prev*w;o/=o.w;vec2 v=(h.xy-o.xy)*.5*k*smoothstep(near,near+4.,distance(w.xyz,cam));float l=length(v);if(l>.045)v*=.045/l;
+ vec3 c=texture2D(tDiffuse,vUv).rgb;if(l>.0004){float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5;float s=1.;for(int i=0;i<8;i++){vec2 p=vUv+v*((float(i)+j)/7.-.5);if(p.x<0.||p.y<0.||p.x>1.||p.y>1.)continue;c+=min(texture2D(tDiffuse,p).rgb,vec3(6.));s+=1.;}c/=s;}gl_FragColor=vec4(c,1.);}`}));
+const vpNow=new THREE.Matrix4(),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 /* light shafts: bright pixels smeared away from the moon, or the first sun */
 const FSV='varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
 const rays=new ShaderPass(new THREE.ShaderMaterial({uniforms:{tDiffuse:{value:null},pos:{value:new THREE.Vector2(.5,.5)},k:{value:0},th:{value:.6},asp:{value:new THREE.Vector2(1.6,1)}},vertexShader:FSV,fragmentShader:`uniform sampler2D tDiffuse;uniform vec2 pos,asp;uniform float k,th;varying vec2 vUv;
  void main(){vec4 c=texture2D(tDiffuse,vUv);vec2 d=(vUv-pos)*.82/24.;vec2 p=vUv-d*fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);float w=1.;vec3 a=vec3(0.);for(int i=0;i<24;i++){p-=d;a+=min(max(texture2D(tDiffuse,p).rgb-th,0.),vec3(1.6))*w*smoothstep(.3,.04,length((p-pos)*asp));w*=.935;}gl_FragColor=vec4(c.rgb+a*k/24.,1.);}`}));
-if(composer){composer.addPass(rays);composer.addPass(new OutputPass())}
+if(composer){composer.insertPass(mblur,1);composer.addPass(rays);composer.addPass(new OutputPass())}
 function size(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);composer?.setPixelRatio(renderer.getPixelRatio());composer?.setSize(w,h);camera.aspect=w/h;fov0=w<h?72:60;camera.fov=fov0;camera.updateProjectionMatrix()}
 addEventListener('resize',size);size();
 
@@ -841,8 +849,9 @@ function frame(t){
   labels.forEach(s=>{s.visible=playing&&!editing&&s.position.distanceTo(camera.position)>78});
   beams.forEach(b=>{const s=b.userData.s;b.rotation.set(Math.sin(T*.21+s)*.42,0,Math.cos(T*.17+s*1.7)*.5)});
   {const D=d>.3;tmp.copy(D?SUN:MOON).multiplyScalar(500).add(camera.position).project(camera);const e=Math.max(Math.abs(tmp.x),Math.abs(tmp.y));rays.uniforms.asp.value.x=camera.aspect;rays.uniforms.pos.value.set(tmp.x*.5+.5,tmp.y*.5+.5);const k=tmp.z<1?(1-sstep(e,1,1.7))*(D?.42*d:.75):0;rays.uniforms.k.value=k;rays.uniforms.th.value=D?1.7:.5;rays.enabled=k>.01}
+  camera.updateMatrixWorld();vpNow.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);{const u=mblur.uniforms;u.inv.value.copy(vpNow).invert();u.cam.value.copy(camera.position);u.near.value=editing?8:dist+2;u.k.value=calm||editing?0:.62*Math.min(1.6,1/60/Math.max(dt,.004))}
   wetG.visible=camera.position.z<70;
-  composer?composer.render():renderer.render(scene,camera);
+  composer?composer.render():renderer.render(scene,camera);mblur.uniforms.prev.value.copy(vpNow);
 }
 syncClock().catch(()=>clockNote());clockNote();tick();
 requestAnimationFrame(t=>{last=t;frame(t);$('goBtn').disabled=false;$('goBtn').textContent='서울로 들어가기'});
