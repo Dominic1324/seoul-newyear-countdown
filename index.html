@@ -278,6 +278,21 @@ const river=new Reflector(new THREE.PlaneGeometry(640,71),{textureWidth:touch?38
  }`}});
 Object.assign(river.material.uniforms,{t:U.t,dawn:U.dawn,nmap:{value:NORM.water}});river.rotation.x=-Math.PI/2;river.position.set(0,-1.1,80);scene.add(river);
 
+/* wet plaza: puddles mirror the scene through a second planar reflection */
+const wetG=new Reflector(new THREE.PlaneGeometry(222,104),{textureWidth:896,textureHeight:512,clipBias:.003,multisample:0,shader:{name:'wet',
+ uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},nmap:{value:null},dawn:U.dawn},vertexShader:river.material.vertexShader,
+ fragmentShader:`uniform sampler2D tDiffuse,nmap;uniform float dawn;varying vec4 vUv;varying vec3 wp;${NF}
+ void main(){float wet=puddle(wp.xz);vec3 V=normalize(cameraPosition-wp);float F=.12+.88*pow(1.-clamp(V.y,0.,1.),2.4);
+ vec2 n=(texture2D(nmap,wp.xz*.24).xy-.5)*mix(.09,.012,wet);vec4 q=vUv;q.xy+=n*q.w;float blur=mix(.02,.003,wet)*q.w;vec3 c=vec3(0.);
+ for(int i=0;i<5;i++){vec4 k=q;k.y+=(float(i)-1.)*blur;c+=texture2DProj(tDiffuse,k).rgb;}c/=5.;
+ float a=mix(.16,.92,wet)*F*(1.-smoothstep(70.,130.,distance(wp,cameraPosition)));gl_FragColor=vec4(min(c,vec3(3.)),a);
+ #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+ }`}});
+wetG.material.uniforms.nmap={value:NORM.pave};Object.assign(wetG.material,{transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+wetG.rotation.x=-Math.PI/2;wetG.position.set(6,.012,-8);wetG.renderOrder=1;scene.add(wetG);
+let mirrorBusy=false;for(const m of[river,wetG]){const f=m.onBeforeRender;m.onBeforeRender=(...a)=>{if(mirrorBusy)return;mirrorBusy=true;f(...a);mirrorBusy=false}}   // mirrors never render inside each other
+
 /* ───────── City skyline (instanced, procedural windows) ───────── */
 {const list=[],r=rng(2027);
  const put=(x,z,w,h,d)=>list.push([x,h/2,z,w,h,d]);
@@ -793,6 +808,7 @@ function frame(t){
   steam.forEach(s=>{const k=(s.userData+T*.22)%1;s.position.set(-1.7+Math.sin(k*5+s.userData*9)*.2,1.9+k*2,0);s.scale.setScalar(.4+k*1.3);s.material.opacity=(1-k)*.8});
   boats.forEach(b=>{b.g.position.x+=b.d*dt*2.2;b.g.position.y=-1+Math.sin(T*.8)*.06;if(Math.abs(b.g.position.x)>150)b.g.position.x*=-1;const nearBridge=Math.abs(b.g.position.x)<30;b.g.visible=!nearBridge});
   labels.forEach(s=>{s.visible=playing&&!editing&&s.position.distanceTo(camera.position)>78});
+  wetG.visible=camera.position.z<70;
   composer?composer.render():renderer.render(scene,camera);
 }
 syncClock().catch(()=>clockNote());clockNote();tick();
