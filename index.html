@@ -482,6 +482,18 @@ const labels=[['보신각',-64,18,-18],['DDP',0,19,-62],['한양대학교',80,27
 {const n=touch?900:2200,p=new Float32Array(n*3);for(let i=0;i<n*3;i++)p[i]=Math.random();const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p,3));
  const s=new THREE.Points(g,new THREE.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,vertexShader:`uniform float t;varying float a;void main(){vec3 b=vec3(60.,34.,60.);vec3 p=position*b+vec3(sin(t*.5+position.x*40.)*1.2,-t*(1.3+position.z),cos(t*.4+position.y*30.)*1.2);p=mod(p-cameraPosition,b)-b*.5+cameraPosition;vec4 m=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*m;gl_PointSize=min(42./-m.z,6.);a=smoothstep(30.,12.,-m.z);}`,fragmentShader:`uniform float dawn;varying float a;void main(){gl_FragColor=vec4(vec3(.9,.94,1.),a*.65*smoothstep(.5,.15,length(gl_PointCoord-.5))*(1.-dawn*.5));}`}));s.frustumCulled=false;scene.add(s)}
 
+/* embers drifting up from the lantern-lit places, and gold confetti at midnight */
+{const src=[[SHEEP.x,1,SHEEP.z,5],[STALL.x,1.5,STALL.z,3.5],[BELL.x,1.8,BELL.z,9],[80,5.5,-40,16],[0,.6,-38,30]],n=touch?260:760,p=new Float32Array(n*3),s=new Float32Array(n*3),r=rng(61);
+ for(let i=0;i<n;i++){const[a,b,c,q]=src[i%src.length],k=r()*6.283,l=Math.sqrt(r())*q;p.set([a+Math.cos(k)*l,b,c+Math.sin(k)*Math.min(l,12)],i*3);s.set([r(),r(),r()],i*3)}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p,3));g.setAttribute('s',new THREE.BufferAttribute(s,3));
+ const m=new THREE.Points(g,new THREE.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+  vertexShader:`attribute vec3 s;uniform float t,dawn;varying float a;varying vec3 c;void main(){float k=fract(s.x+t*(.05+.06*s.y));vec3 p=position+vec3(sin(t*.7+s.z*40.)*.9*k,k*(5.+5.*s.z),cos(t*.6+s.y*40.)*.9*k);a=sin(k*3.1416)*(.55+.45*sin(t*(3.+5.*s.y)+s.x*60.))*(1.-dawn*.8);c=mix(vec3(1.,.42,.12),vec3(1.,.78,.36),s.y);vec4 m=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*m;gl_PointSize=min((34.+38.*s.z)/-m.z,9.);}`,
+  fragmentShader:`varying float a;varying vec3 c;void main(){gl_FragColor=vec4(c*1.8,a*smoothstep(.5,.0,length(gl_PointCoord-.5)));}`}));m.frustumCulled=false;scene.add(m)}
+{const n=touch?500:1500,p=new Float32Array(n*3),s=new Float32Array(n*3);for(let i=0;i<n*3;i++){p[i]=Math.random();s[i]=Math.random()}const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p,3));g.setAttribute('s',new THREE.BufferAttribute(s,3));
+ const m=new THREE.Points(g,new THREE.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,
+  vertexShader:`attribute vec3 s;uniform float t,party;varying vec3 c;varying float a,r,f;void main(){vec3 b=vec3(46.,26.,46.);vec3 p=position*b+vec3(sin(t*1.1+s.x*30.)*1.6,-t*(1.7+1.5*s.y),cos(t*.9+s.z*30.)*1.6);p=mod(p-cameraPosition,b)-b*.5+cameraPosition;vec4 m=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*m;gl_PointSize=party<.02?0.:min(150./-m.z,15.);r=t*(2.+4.*s.x)+s.y*9.;f=abs(sin(t*(3.+3.*s.z)+s.x*20.))*.85+.15;a=party*smoothstep(23.,14.,-m.z)*smoothstep(1.,3.,-m.z);c=s.x<.45?vec3(1.,.74,.26):s.x<.7?vec3(.95,.22,.16):s.x<.85?vec3(1.,.95,.85):vec3(.25,.75,.65);c*=.45+.9*f;}`,
+  fragmentShader:`varying vec3 c;varying float a,r,f;void main(){vec2 q=gl_PointCoord-.5;q=mat2(cos(r),-sin(r),sin(r),cos(r))*q;if(abs(q.x)>.34||abs(q.y)>.24*f)discard;gl_FragColor=vec4(c,a);}`}));m.frustumCulled=false;m.layers.set(1);scene.add(m)}
+
 /* ───────── Fireworks ───────── */
 const bursts=[],rockets=[];
 const heartPts=n=>Array.from({length:n},(_,i)=>{const a=i/n*6.283;return[16*Math.sin(a)**3/16,(13*Math.cos(a)-5*Math.cos(2*a)-2*Math.cos(3*a)-Math.cos(4*a))/16]});
@@ -493,7 +505,8 @@ function burst(at,kind,h,seed,scale=1){
   let flat=kind==='heart'?heartPts(150):kind==='year'?yearPts():null;const n=flat?flat.length:(touch?170:320),v=new Float32Array(n*3),c=new Float32Array(n*3),col=new THREE.Color(),sp=(flat?17:15+r()*7)*scale;
   for(let i=0;i<n;i++){let x,y,z;if(flat){const[a,b]=flat[i];x=right.x*a;y=b;z=right.z*a}else{const a=r()*6.283,u=2*r()-1,q=Math.sqrt(1-u*u),m=kind==='ring'?1:.55+.45*r();if(kind==='ring'){x=Math.cos(a);y=Math.sin(a)*.35;z=Math.sin(a)*.94}else{x=q*Math.cos(a)*m;y=u*m;z=q*Math.sin(a)*m}}
    v.set([x*sp,y*sp,z*sp],i*3);col.setHSL((h+(r()<.3?.12:0)+r()*.03)%1,.9,kind==='willow'?.66:.6);c.set([col.r*2.2,col.g*2.2,col.b*2.2],i*3)}
-  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(v,3));g.setAttribute('color',new THREE.BufferAttribute(c,3));
+  const K=flat?[1]:touch?[1,.9]:[1,.95,.9,.84],V3=new Float32Array(n*3*K.length),C3=new Float32Array(n*3*K.length);K.forEach((k,j)=>{for(let i=0;i<n*3;i++){V3[j*n*3+i]=v[i]*k;C3[j*n*3+i]=c[i]*(j?.55/j:1)}});
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(V3,3));g.setAttribute('color',new THREE.BufferAttribute(C3,3));
   const u={a:{value:0},o:{value:at.clone()},g:{value:kind==='willow'?3.4:flat?.6:1.9},life:{value:kind==='year'?5:kind==='willow'?3.6:2.6}};
   const p=new THREE.Points(g,new THREE.ShaderMaterial({uniforms:u,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,vertexColors:true,
    vertexShader:`uniform float a,g,life;uniform vec3 o;varying vec3 c;varying float f;void main(){vec3 p=o+position*(1.-exp(-1.7*a))-vec3(0.,g*a*a*.5,0.);c=color;f=1.-smoothstep(.45,1.,a/life);f*=.75+.25*sin(a*40.+position.x*9.);vec4 m=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*m;gl_PointSize=clamp(420./-m.z,2.,11.);}`,
@@ -591,6 +604,7 @@ function makeDuck(){
 function removeAvatar(a){scene.remove(a.g);a.tag.remove();a.g.traverse(m=>m.geometry?.dispose())}
 function swapAvatar(old,name,look){const a=makeAvatar(name,look);if(old){a.g.position.copy(old.g.position);a.g.rotation.copy(old.g.rotation);a.w=old.w;removeAvatar(old)}return a}
 function animate(a,dt,speed){
+  if((a.breath=(a.breath??Math.random()*3)-dt*(speed>10?2.2:1))<0){a.breath=2.8;const y=a.g.rotation.y;for(let i=0;i<4;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:foamTex,transparent:true,depthWrite:false,opacity:.3}));s.position.set(a.g.position.x+Math.sin(y)*(.45+i*.07),a.g.position.y+1.66,a.g.position.z+Math.cos(y)*(.45+i*.07));s.scale.setScalar(.14+i*.05);s.userData={life:.42+i*.08,v:.22,s:i,grow:.5};scene.add(s);floats.push(s)}}
   a.duck.visible=!!a.w;a.sh.visible=!a.w;
   a.walk+=dt*speed*1.25;const k=clamp(speed/5,0,1),s=Math.sin(a.walk)*.75*k;a.h.rotation.z=0;
   if(a.w){const p=Math.sin(a.walk*.7)*.22*k;a.L[0].rotation.x=-1.3+p;a.L[1].rotation.x=-1.3-p;a.A[0].rotation.set(-.95,0,-.1);a.A[1].rotation.set(-.95,0,.1);a.duck.rotation.set(-.035*k*Math.min(speed/11,2),0,Math.sin(U.t.value*1.7+a.g.id)*.035)}
@@ -803,7 +817,7 @@ function frame(t){
   for(let i=rockets.length-1;i>=0;i--){const r=rockets[i];r.a+=dt*1.15;const e=1-(1-Math.min(r.a,1))**2;r.m.position.lerpVectors(r.from,r.to,e);if(r.a>=1){scene.remove(r.m);r.m.material.dispose();rockets.splice(i,1);burst(r.to,r.kind,r.h,r.seed,r.scale)}}
   for(const p of[...bursts]){p.userData.u.a.value+=dt;if(p.userData.u.a.value>p.userData.kill)kill(p)}
   for(let i=lanterns.length-1;i>=0;i--){const n=lanterns[i];n.a+=dt;n.g.position.y+=dt*Math.min(.5+n.a*.12,2);n.g.position.x+=Math.sin(T*.5+n.s)*dt*.4;n.g.position.z+=dt*.35;n.g.rotation.y+=dt*.25;if(n.a>90){scene.remove(n.g);lanterns.splice(i,1)}}
-  for(let i=floats.length-1;i>=0;i--){const s=floats[i];s.userData.life-=dt;s.position.y+=s.userData.v*dt;s.position.x+=Math.sin(T*3+s.userData.s)*dt*.3;s.material.opacity=clamp(s.userData.life,0,1);if(s.userData.life<0){scene.remove(s);s.material.dispose();floats.splice(i,1)}}
+  for(let i=floats.length-1;i>=0;i--){const s=floats[i];s.userData.life-=dt;s.position.y+=s.userData.v*dt;if(s.userData.grow)s.scale.addScalar(s.userData.grow*dt);s.position.x+=Math.sin(T*3+s.userData.s)*dt*.3;s.material.opacity=clamp(s.userData.life,0,1);if(s.userData.life<0){scene.remove(s);s.material.dispose();floats.splice(i,1)}}
   for(let i=foam.length-1;i>=0;i--){const s=foam[i],u=s.userData;u.a+=dt;s.position.x+=u.x*dt;s.position.z+=u.z*dt;s.position.y=Math.max(WATER+.06,s.position.y+u.y*dt);u.y-=11*dt;s.scale.setScalar((.28+u.a*.8)*Math.min(1.4,.6+u.k*.4));s.material.opacity=.6*(1-u.a/1.3);if(u.a>1.3){scene.remove(s);s.material.dispose();foam.splice(i,1)}}
   steam.forEach(s=>{const k=(s.userData+T*.22)%1;s.position.set(-1.7+Math.sin(k*5+s.userData*9)*.2,1.9+k*2,0);s.scale.setScalar(.4+k*1.3);s.material.opacity=(1-k)*.8});
   boats.forEach(b=>{b.g.position.x+=b.d*dt*2.2;b.g.position.y=-1+Math.sin(T*.8)*.06;if(Math.abs(b.g.position.x)>150)b.g.position.x*=-1;const nearBridge=Math.abs(b.g.position.x)<30;b.g.visible=!nearBridge});
