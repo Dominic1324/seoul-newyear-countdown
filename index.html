@@ -485,7 +485,7 @@ const OPTS=[['g','성별',['여자','남자']],['h','머리',['짧은 머리','�
 const cleanLook=d=>{const o={};for(const[k,,v]of OPTS){const n=d&&d[k];o[k]=Number.isInteger(n)&&n>=0&&n<v.length?n:0}return o};
 const randLook=()=>Object.fromEntries(OPTS.map(([k,,v])=>[k,Math.random()*v.length|0]));
 function makeAvatar(name,look){
-  const d=cleanLook(look),fem=d.g===0,g=new THREE.Group(),W=fem?.9:1.06,cc=COLS[d.c];
+  const d=cleanLook(look),fem=d.g===0,g=new THREE.Group(),W=fem?.9:1.14,cc=COLS[d.c];
   const coat=std(cc,{roughness:.65}),skin=std(SKIN[d.s]),dk=std('#262b3a'),ivory=std('#fff4df'),hair=std(HAIRC[d.k],{roughness:.55,side:THREE.DoubleSide}),white=std('#f4f1ea');
   const ring=(r,t,y,m,p=g)=>{const q=add(new THREE.TorusGeometry(r,t,8,24),m,0,y,0,p);q.rotation.x=Math.PI/2;return q};
   const T=new THREE.Group();T.scale.set(W,1,W);g.add(T);const torso=m=>{const b=add(new THREE.CapsuleGeometry(.34,.5,6,14),m,0,1.02,0,T);b.scale.z=.85};
@@ -500,12 +500,21 @@ function makeAvatar(name,look){
     const a=box(.06,.55,.02,ribbon,.06,.98,.36,T);a.rotation.z=.12;a.rotation.x=-.12;box(.06,.4,.02,ribbon,-.02,1.03,.36,T);box(.2,.08,.03,ribbon,.05,1.2,.335,T)}
   else{torso(coat);sleeve=ivory;ring(.33,.045,.7,ivory,T);ring(.24,.04,1.42,ivory,T);box(.03,.7,.02,ivory,0,1.05,.295,T);const m=sign('H',.17,.2,{bg:null,fg:'#ffffff',px:900});m.position.set(.15,1.2,.3);T.add(m)}
   const h=new THREE.Group();h.position.y=1.72;g.add(h);add(new THREE.SphereGeometry(.31,20,16),skin,0,0,0,h);
-  for(const q of[-1,1]){const e=add(new THREE.SphereGeometry(.04,10,8),dk,q*.11,0,.283,h);e.scale.y=1.25;add(new THREE.SphereGeometry(.012,6,5),glow('#ffffff'),q*.11+.012,.018,.318,h);const b=add(new THREE.SphereGeometry(.05,8,6),std('#f29b8a'),q*.185,-.085,.23,h);b.scale.setScalar(fem?1:.7);
-    if(fem){const l=box(.055,.014,.02,dk,q*.145,.045,.278,h);l.rotation.z=q*.55}else{const l=box(.085,.02,.02,hair,q*.11,.085,.292,h);l.rotation.z=-q*.1}}
-  const mouth=add(new THREE.TorusGeometry(.04,.009,6,12,Math.PI),std('#a8453c'),0,-.085,.297,h);mouth.rotation.z=Math.PI;
+  if(fem){for(const q of[-1,1]){const e=add(new THREE.SphereGeometry(.04,10,8),dk,q*.11,0,.283,h);e.scale.y=1.25;add(new THREE.SphereGeometry(.012,6,5),glow('#ffffff'),q*.11+.012,.018,.318,h);add(new THREE.SphereGeometry(.05,8,6),std('#f29b8a'),q*.185,-.085,.23,h);const l=box(.055,.014,.02,dk,q*.145,.045,.278,h);l.rotation.z=q*.55}
+    const mouth=add(new THREE.TorusGeometry(.04,.009,6,12,Math.PI),std('#a8453c'),0,-.085,.297,h);mouth.rotation.z=Math.PI}
+  else{const shade=std(new THREE.Color(SKIN[d.s]).multiplyScalar(.82));                       // square jaw, heavy brows, narrow eyes, nose and ears
+    for(const q of[-1,1]){const j=add(new THREE.SphereGeometry(.16,16,12),skin,q*.105,-.155,.05,h);j.scale.set(1,.95,1.02);
+      const e=add(new THREE.SphereGeometry(.034,12,10),dk,q*.112,.01,.285,h);e.scale.set(1.08,1.02,.6);add(new THREE.SphereGeometry(.0085,6,5),glow('#ffffff'),q*.112+.01,.022,.305,h);
+      const b=box(.115,.027,.03,hair,q*.115,.092,.285,h);b.rotation.set(-.2,q*.32,q*.03);
+      const ear=add(new THREE.SphereGeometry(.065,10,8),skin,q*.315,-.02,-.01,h);ear.scale.set(.5,1.1,.8);
+      if(d.h===0)box(.03,.17,.09,hair,q*.303,.05,.07,h)}
+    const chin=add(new THREE.SphereGeometry(.13,14,10),skin,0,-.225,.1,h);chin.scale.set(1.25,.75,1);
+    const n=add(new THREE.SphereGeometry(.027,12,10),shade,0,-.05,.31,h);n.scale.set(.95,1.25,.9);
+    const m=add(new THREE.TorusGeometry(.075,.0085,6,14,1.7),std('#7d4335'),0,-.066,.286,h);m.rotation.set(-.12,0,-Math.PI/2-.85);cyl(.13,.15,.2,skin,0,-.33,-.02,h)}
   // hair (face is +z)
   const cap=add(new THREE.SphereGeometry(.337,22,14,0,6.284,0,1.47),hair,0,.01,0,h);cap.rotation.x=-.45;
-  for(let i=0;i<4;i++){const f=add(new THREE.SphereGeometry(.095,8,6),hair,-.16+i*.107,.2-Math.abs(i-1.5)*.03,.225,h);f.scale.set(1,.65,.6)}
+  if(!fem&&d.h===0){for(let i=0;i<5;i++){const f=add(new THREE.SphereGeometry(.13,14,10),hair,-.16+i*.08,.235+i*.008,.135,h);f.scale.set(1,.72,.95);f.rotation.x=-.45}}   // swept-up front
+  else for(let i=0;i<4;i++){const f=add(new THREE.SphereGeometry(.095,8,6),hair,-.16+i*.107,.2-Math.abs(i-1.5)*.03,.225,h);f.scale.set(1,.65,.6)}
   if(d.h===1||d.h===2){const b=add(new THREE.SphereGeometry(.365,22,14,Math.PI/2+.95,Math.PI*2-1.9,.5,1.65),hair,0,-.03,0,h);b.scale.y=1.12}
   if(d.h===2){const l=add(new THREE.CylinderGeometry(.345,.39,.72,22,1,true,1.35,Math.PI*2-2.7),hair,0,-.42,-.03,h);l.scale.z=1.05}
   if(d.h===3){ring(.07,.03,.1,coat,h).position.z=-.35;const q=add(new THREE.CapsuleGeometry(.1,.45,5,10),hair,0,-.16,-.45,h);q.rotation.x=.22}
