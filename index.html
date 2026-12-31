@@ -130,6 +130,7 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
+import {FXAAShader} from 'three/addons/shaders/FXAAShader.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
 const $=id=>document.getElementById(id), V=(x,y,z)=>new THREE.Vector3(x,y,z);
@@ -159,13 +160,25 @@ const mblur=new MotionBlur(new THREE.ShaderMaterial({uniforms:{tDiffuse:{value:n
  fragmentShader:`uniform sampler2D tDiffuse,tDepth;uniform mat4 inv,prev;uniform vec3 cam;uniform float near,k;varying vec2 vUv;
  void main(){float z=texture2D(tDepth,vUv).r;vec4 h=vec4(vUv*2.-1.,z*2.-1.,1.),w=inv*h;w/=w.w;vec4 o=prev*w;o/=o.w;vec2 v=(h.xy-o.xy)*.5*k*smoothstep(near,near+4.,distance(w.xyz,cam));float l=length(v);if(l>.045)v*=.045/l;
  vec3 c=texture2D(tDiffuse,vUv).rgb;if(l>.0004){float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5;float s=1.;for(int i=0;i<8;i++){vec2 p=vUv+v*((float(i)+j)/7.-.5);if(p.x<0.||p.y<0.||p.x>1.||p.y>1.)continue;c+=min(texture2D(tDiffuse,p).rgb,vec3(6.));s+=1.;}c/=s;}gl_FragColor=vec4(c,1.);}`}));
+const fxaa=new ShaderPass(FXAAShader);
+/* colour grade: split toning, contrast, saturation, lens fringe, vignette and grain; the look shifts with night, party and dawn */
+const grade=new ShaderPass(new THREE.ShaderMaterial({uniforms:{...U,tDiffuse:{value:null}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:`uniform sampler2D tDiffuse;uniform float t,dawn,party;varying vec2 vUv;
+ void main(){vec2 q=vUv-.5;float r2=dot(q,q);vec2 f=q*r2*.007;vec3 c=vec3(texture2D(tDiffuse,vUv-f).r,texture2D(tDiffuse,vUv).g,texture2D(tDiffuse,vUv+f).b);
+ c=clamp(c,0.,1.);float l=dot(c,vec3(.2126,.7152,.0722));
+ vec3 sh=mix(vec3(-.010,.006,.034),vec3(.018,.0,.022),dawn),hi=mix(vec3(1.055,1.,.93),vec3(1.05,1.005,.95),dawn);
+ c+=sh*(1.-l)*(1.-l);c*=mix(vec3(1.),hi,smoothstep(.25,.9,l));
+ vec3 sc=c*c*(3.-2.*c);c=mix(c,sc,mix(.42,.30,dawn));
+ l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,1.12+party*.12+dawn*.1);
+ c*=1.-smoothstep(.16,.62,r2)*mix(.5,.3,dawn);
+ c+=(fract(sin(dot(gl_FragCoord.xy+fract(t)*91.,vec2(12.9898,78.233)))*43758.5453)-.5)*.022*(1.-l*.6);gl_FragColor=vec4(c,1.);}`}));
 const vpNow=new THREE.Matrix4(),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 /* light shafts: bright pixels smeared away from the moon, or the first sun */
 const FSV='varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
 const rays=new ShaderPass(new THREE.ShaderMaterial({uniforms:{tDiffuse:{value:null},pos:{value:new THREE.Vector2(.5,.5)},k:{value:0},th:{value:.6},asp:{value:new THREE.Vector2(1.6,1)}},vertexShader:FSV,fragmentShader:`uniform sampler2D tDiffuse;uniform vec2 pos,asp;uniform float k,th;varying vec2 vUv;
  void main(){vec4 c=texture2D(tDiffuse,vUv);vec2 d=(vUv-pos)*.82/24.;vec2 p=vUv-d*fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);float w=1.;vec3 a=vec3(0.);for(int i=0;i<24;i++){p-=d;a+=min(max(texture2D(tDiffuse,p).rgb-th,0.),vec3(1.6))*w*smoothstep(.3,.04,length((p-pos)*asp));w*=.935;}gl_FragColor=vec4(c.rgb+a*k/24.,1.);}`}));
-if(composer){composer.insertPass(mblur,1);composer.addPass(rays);composer.addPass(new OutputPass())}
-function size(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);composer?.setPixelRatio(renderer.getPixelRatio());composer?.setSize(w,h);camera.aspect=w/h;fov0=w<h?72:60;camera.fov=fov0;camera.updateProjectionMatrix()}
+if(composer){composer.insertPass(mblur,1);composer.addPass(rays);composer.addPass(new OutputPass());composer.addPass(fxaa);composer.addPass(grade)}
+function size(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);composer?.setPixelRatio(renderer.getPixelRatio());composer?.setSize(w,h);{const p=renderer.getPixelRatio();fxaa.uniforms.resolution.value.set(1/(w*p),1/(h*p))}camera.aspect=w/h;fov0=w<h?72:60;camera.fov=fov0;camera.updateProjectionMatrix()}
 addEventListener('resize',size);size();
 
 /* ───────── Helpers ───────── */
